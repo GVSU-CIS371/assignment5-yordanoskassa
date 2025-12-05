@@ -1,7 +1,6 @@
 <template>
   <div>
     <Beverage :isIced="beverageStore.currentTemp === 'Cold'" />
-
     <ul>
       <li>
         <template v-for="temp in beverageStore.temps" :key="temp">
@@ -18,7 +17,6 @@
         </template>
       </li>
     </ul>
-
     <ul>
       <li>
         <template v-for="b in beverageStore.bases" :key="b.id">
@@ -35,7 +33,6 @@
         </template>
       </li>
     </ul>
-
     <ul>
       <li>
         <template v-for="s in beverageStore.syrups" :key="s.id">
@@ -52,7 +49,6 @@
         </template>
       </li>
     </ul>
-
     <ul>
       <li>
         <template v-for="c in beverageStore.creamers" :key="c.id">
@@ -69,60 +65,97 @@
         </template>
       </li>
     </ul>
-
-    <div class="auth-row">
-      <button @click="withGoogle">Sign in with Google</button>
+    
+    <div id="auth-container" style="margin-bottom: 10px; text-align: center;">
+      <div v-if="!beverageStore.user">
+        <button @click="handleGoogleSignIn">Sign in with Google</button>
+      </div>
+      <div v-else>
+        <p>Welcome, {{ beverageStore.user.displayName || beverageStore.user.email }}!</p>
+        <button @click="handleSignOut">Sign out</button>
+      </div>
+      <div v-if="authMessage" style="margin-top: 10px; color: red;">
+        {{ authMessage }}
+      </div>
+      <div v-if="beverageMessage" style="margin-top: 10px; color: green;">
+        {{ beverageMessage }}
+      </div>
     </div>
-    <input
+    
+    <input 
+      type="text" 
+      placeholder="Beverage Name" 
       v-model="beverageStore.currentName"
-      type="text"
-      placeholder="Beverage Name"
     />
-
-    <button @click="handleMakeBeverage">🍺 Make Beverage</button>
-
-    <p v-if="message" class="status-message">
-      {{ message }}
-    </p>
+    <button 
+      @click="handleMakeBeverage" 
+      :disabled="!beverageStore.user"
+    >
+      🍺 Make Beverage
+    </button>
   </div>
-
-  <div style="margin-top: 20px">
-    <template v-for="beverage in beverageStore.beverages" :key="beverage.id">
-      <input
-        type="radio"
-        :id="beverage.id"
-        :value="beverage"
-        v-model="beverageStore.currentBeverage"
-        @change="beverageStore.showBeverage()"
-      />
-      <label :for="beverage.id">{{ beverage.name }}</label>
-    </template>
+  <div id="beverage-container" style="margin-top: 20px" v-if="beverageStore.user">
+    <h3 v-if="beverageStore.beverages.length > 0">Saved Beverages:</h3>
+    <ul v-if="beverageStore.beverages.length > 0">
+      <li v-for="beverage in beverageStore.beverages" :key="beverage.id">
+        <label>
+          <input
+            type="radio"
+            name="savedBeverages"
+            :value="beverage"
+            @change="beverageStore.showBeverage(beverage)"
+          />
+          {{ beverage.name }} ({{ beverage.base.name }}, {{ beverage.creamer.name }}, {{ beverage.syrup.name }})
+        </label>
+      </li>
+    </ul>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, onMounted } from "vue";
 import Beverage from "./components/Beverage.vue";
 import { useBeverageStore } from "./stores/beverageStore";
+import { withGoogle, signOutUser, onAuthStateChanged, auth, User } from "./firebase";
 
 const beverageStore = useBeverageStore();
-beverageStore.init();
+const authMessage = ref("");
+const beverageMessage = ref("");
 
-const message = ref("");
+const handleGoogleSignIn = async () => {
+  try {
+    authMessage.value = "";
+    await withGoogle();
+  } catch (error) {
+    authMessage.value = "Error signing in with Google. Please try again.";
+    console.error("Sign-in error:", error);
+  }
+};
 
-const showMessage = (txt: string) => {
-  message.value = txt;
+const handleSignOut = async () => {
+  try {
+    authMessage.value = "";
+    await signOutUser();
+  } catch (error) {
+    authMessage.value = "Error signing out. Please try again.";
+    console.error("Sign-out error:", error);
+  }
+};
+
+const handleMakeBeverage = async () => {
+  beverageMessage.value = "";
+  const result = await beverageStore.makeBeverage();
+  beverageMessage.value = result;
   setTimeout(() => {
-    message.value = "";
-  }, 5000);
+    beverageMessage.value = "";
+  }, 3000);
 };
 
-const withGoogle = async () => {};
-
-const handleMakeBeverage = () => {
-  const txt = beverageStore.makeBeverage();
-  showMessage(txt);
-};
+onMounted(() => {
+  onAuthStateChanged(auth, (user: User | null) => {
+    beverageStore.setUser(user);
+  });
+});
 </script>
 
 <style lang="scss">
@@ -136,37 +169,7 @@ html {
   background-color: #6e4228;
   background: linear-gradient(to bottom, #6e4228 0%, #956f5a 100%);
 }
-
 ul {
   list-style: none;
-}
-
-.auth-row {
-  margin-top: 10px;
-  margin-bottom: 8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.user-label {
-  color: #ffffff;
-  font-size: 0.9rem;
-}
-
-.hint {
-  margin-top: 4px;
-  color: #ffffff;
-  font-size: 0.85rem;
-}
-
-.status-message {
-  margin-top: 8px;
-  padding: 6px 10px;
-  border-radius: 4px;
-  background: #fff3cd;
-  border: 1px solid #ffeeba;
-  color: #856404;
-  font-size: 0.9rem;
 }
 </style>

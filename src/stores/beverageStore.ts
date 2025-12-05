@@ -6,26 +6,20 @@ import {
   BeverageType,
 } from "../types/beverage";
 import tempretures from "../data/tempretures.json";
-import bases from "../data/bases.json";
-import syrups from "../data/syrups.json";
-import creamers from "../data/creamers.json";
-import db from "../firebase.ts";
+import { db, User } from "../firebase.ts";
 import {
   collection,
   getDocs,
-  setDoc,
-  doc,
-  QuerySnapshot,
-  QueryDocumentSnapshot,
-  onSnapshot,
+  addDoc,
   query,
   where,
+  onSnapshot,
   Unsubscribe,
 } from "firebase/firestore";
-import type { User } from "firebase/auth";
 
 export const useBeverageStore = defineStore("BeverageStore", {
   state: () => ({
+    user: null as User | null,
     temps: tempretures,
     currentTemp: tempretures[0],
     bases: [] as BaseBeverageType[],
@@ -37,115 +31,111 @@ export const useBeverageStore = defineStore("BeverageStore", {
     beverages: [] as BeverageType[],
     currentBeverage: null as BeverageType | null,
     currentName: "",
-    user: null as User | null,
-    snapshotUnsubscribe: null as Unsubscribe | null,
+    unsubscribe: null as Unsubscribe | null,
   }),
 
   actions: {
-    init() {
-      const baseCollection = collection(db, "bases");
-      getDocs(baseCollection)
-        .then((qs: QuerySnapshot) => {
-          if (qs.empty) {
-            bases.forEach((b) => {
-              const base = doc(db, `bases/${b.id}`);
-              setDoc(base, { name: b.name, color: b.color })
-                .then(() => {
-                  console.log(`New base with ID ${b.id} inserted`);
-                })
-                .catch((error: any) => {
-                  console.error("Error adding document: ", error);
-                });
-            });
-            this.bases = bases;
-          } else {
-            this.bases = qs.docs.map((qd: QueryDocumentSnapshot) => ({
-              id: qd.id,
-              name: qd.data().name,
-              color: qd.data().color,
-            })) as BaseBeverageType[];
-          }
-          this.currentBase = this.bases[0];
-          console.log("getting bases: ", this.bases);
-        })
-        .catch((error: any) => {
-          console.error("Error getting documents:", error);
-        });
-      const syrupCollection = collection(db, "syrups");
-      getDocs(syrupCollection)
-        .then((qs: QuerySnapshot) => {
-          if (qs.empty) {
-            syrups.forEach((b) => {
-              const syrup = doc(db, `syrups/${b.id}`);
-              setDoc(syrup, { name: b.name, color: b.color })
-                .then(() => {
-                  console.log(`New syrup with ID ${b.id} inserted`);
-                })
-                .catch((error: any) => {
-                  console.error("Error adding document: ", error);
-                });
-            });
-            this.syrups = syrups;
-          } else {
-            this.syrups = qs.docs.map((qd: QueryDocumentSnapshot) => ({
-              id: qd.id,
-              name: qd.data().name,
-              color: qd.data().color,
-            })) as SyrupType[];
-            console.log("getting syrups: ", this.syrups);
-          }
-          this.currentSyrup = this.syrups[0];
-        })
-        .catch((error: any) => {
-          console.error("Error getting syrups:", error);
-        });
+    async init() {
+      try {
+        const basesSnapshot = await getDocs(collection(db, "bases"));
+        this.bases = basesSnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        } as BaseBeverageType));
 
-      const creamerCollection = collection(db, "creamers");
-      getDocs(creamerCollection)
-        .then((qs: QuerySnapshot) => {
-          if (qs.empty) {
-            creamers.forEach((b) => {
-              const creamer = doc(db, `creamers/${b.id}`);
-              setDoc(creamer, { name: b.name, color: b.color })
-                .then(() => {
-                  console.log(`New creamer with ID ${b.id} inserted`);
-                })
-                .catch((error: any) => {
-                  console.error("Error adding document: ", error);
-                });
-            });
-            this.creamers = creamers;
-          } else {
-            this.creamers = qs.docs.map((qd: QueryDocumentSnapshot) => ({
-              id: qd.id,
-              name: qd.data().name,
-              color: qd.data().color,
-            })) as CreamerType[];
+        const creamersSnapshot = await getDocs(collection(db, "creamers"));
+        this.creamers = creamersSnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        } as CreamerType));
 
-            console.log("getting creamers: ", this.creamers);
-          }
-          this.currentCreamer = this.creamers[0];
-        })
-        .catch((error: any) => {
-          console.error("Error getting creamers:", error);
-        });
+        const syrupsSnapshot = await getDocs(collection(db, "syrups"));
+        this.syrups = syrupsSnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        } as SyrupType));
+
+        this.currentBase = this.bases[0] || null;
+        this.currentCreamer = this.creamers[0] || null;
+        this.currentSyrup = this.syrups[0] || null;
+
+      } catch (error) {
+        console.error("Error initializing store:", error);
+      }
     },
 
-    showBeverage() {
-      if (!this.currentBeverage) return;
-      this.currentName = this.currentBeverage.name;
-      this.currentTemp = this.currentBeverage.temp;
-      this.currentBase = this.currentBeverage.base;
-      this.currentSyrup = this.currentBeverage.syrup;
-      this.currentCreamer = this.currentBeverage.creamer;
-      console.log(
-        `currentBeverage changed`,
-        this.currentBase,
-        this.currentCreamer,
-        this.currentSyrup
-      );
+    setUser(user: User | null) {
+      if (this.unsubscribe) {
+        this.unsubscribe();
+        this.unsubscribe = null;
+      }
+
+      this.user = user;
+      this.beverages = [];
+      this.currentBeverage = null;
+
+      if (user) {
+        const q = query(collection(db, "beverages"), where("userId", "==", user.uid));
+        this.unsubscribe = onSnapshot(q, (snapshot) => {
+          this.beverages = snapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+          } as BeverageType));
+
+          if (this.currentBeverage) {
+            const updatedBeverage = this.beverages.find(b => b.id === this.currentBeverage?.id);
+            this.currentBeverage = updatedBeverage || null;
+          }
+        });
+      }
     },
-    makeBeverage() {},
-    setUser(user: User | null) {},
+
+    async makeBeverage(): Promise<string> {
+      if (!this.user) {
+        return "No user logged in, please sign in first.";
+      }
+
+      if (!this.currentBase || !this.currentCreamer || !this.currentSyrup || !this.currentName.trim()) {
+        return "Please complete all beverage options and the name before making a beverage.";
+      }
+
+      try {
+        const beverageId = `${this.user.uid}_${Date.now()}`;
+        const newBeverage: Omit<BeverageType, 'id'> = {
+          name: this.currentName,
+          base: this.currentBase,
+          creamer: this.currentCreamer,
+          syrup: this.currentSyrup,
+          temp: this.currentTemp,
+          userId: this.user.uid,
+          createdAt: new Date().toISOString()
+        };
+
+        await addDoc(collection(db, "beverages"), {
+          ...newBeverage,
+          id: beverageId
+        });
+
+        this.beverages.push({
+          id: beverageId,
+          ...newBeverage
+        } as BeverageType);
+
+        this.currentName = "";
+        
+        return `Beverage ${newBeverage.name} made successfully!`;
+      } catch (error) {
+        console.error("Error saving beverage:", error);
+        return "Error creating beverage. Please try again.";
+      }
+    },
+
+    showBeverage(beverage: BeverageType) {
+      this.currentBeverage = beverage;
+      this.currentBase = beverage.base;
+      this.currentCreamer = beverage.creamer;
+      this.currentSyrup = beverage.syrup;
+      this.currentTemp = beverage.temp;
+    },
   },
 });
