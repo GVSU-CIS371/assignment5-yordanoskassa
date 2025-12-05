@@ -18,11 +18,12 @@ interface SyrupType {
 
 type BeverageType = {
   id: string;
-  uid: string;
   name: string;
   temp: string;
   base: BaseBeverageType;
   syrup: SyrupType;
   creamer: CreamerType;
+  userId?: string;
+  createdAt?: string;
 };
 export type { BaseBeverageType, CreamerType, SyrupType, BeverageType };
